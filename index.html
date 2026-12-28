@@ -109,7 +109,7 @@ const auditStatuses=['Not started','In progress','Ready for review','Submitted',
 function renderAuditSidebar(){
   const list=$('auditNavList');if(!list)return;
   list.innerHTML=allEntities.filter(e=>e.is_active!==false).map(e=>`<button class="nav meetingNavItem ${currentView==='audit'&&auditEntityId===e.id?'active':''}" data-audit-entity="${e.id}"><i>▤</i>${esc(e.name)}</button>`).join('')||'<small class="teamNote">Add entities in Settings first.</small>';
-  list.querySelectorAll('[data-audit-entity]').forEach(b=>b.onclick=()=>{auditEntityId=b.dataset.auditEntity;auditFilter='all';navigate('audit')});
+  list.querySelectorAll('[data-audit-entity]').forEach(b=>b.onclick=()=>{auditEntityId=b.dataset.auditEntity;auditFilter='all';auditColumnFilters={};navigate('audit')});
   $('auditIndexNav').classList.toggle('active',currentView==='audit'&&!auditEntityId);
 }
 async function loadAudit(){
@@ -141,17 +141,48 @@ function auditColumnChooser(){
   const ordered=[...auditColumns,...auditColumnDefs.map(d=>d[0]).filter(k=>!auditColumns.includes(k))];
   return `<details class="auditColumnChooser"><summary class="secondary">Choose columns</summary><div>${ordered.map(k=>`<div class="auditColumnOption"><label><input type="checkbox" data-audit-col="${k}" ${auditColumns.includes(k)?'checked':''} ${k==='title'?'disabled':''}> ${auditColumnDefs.find(d=>d[0]===k)[1]}</label><button class="secondary" data-audit-col-move="${k}" data-delta="-1" ${!auditColumns.includes(k)?'disabled':''}>↑</button><button class="secondary" data-audit-col-move="${k}" data-delta="1" ${!auditColumns.includes(k)?'disabled':''}>↓</button></div>`).join('')}</div></details>`;
 }
+let auditColumnFilters={};
+function auditFilterValue(x,k){
+  const person=allProfiles.find(p=>p.id===x.assigned_to);
+  if(k==='department')return departmentName(x.department_id||person?.department_id);
+  if(k==='portfolio')return auditCatalogName(allPortfolios,x.portfolio_id||person?.portfolio_id);
+  if(k==='board')return auditCatalogName(allBoards,x.board_id||person?.board_id);
+  if(k==='assignee')return x.assigned_to?staffName(x.assigned_to):'Unassigned';
+  if(k==='due')return x.due_date||'';
+  return String(x[k]||'');
+}
+function auditFilterControl(k){
+  const val=auditColumnFilters[k]||'',label=auditColumnDefs.find(d=>d[0]===k)[1];
+  if(['department','portfolio','board','assignee','status'].includes(k)){
+    const values=[...new Set(auditItems.map(x=>auditFilterValue(x,k)).filter(Boolean))].sort();
+    if(val&&!values.includes(val))values.push(val);
+    return `<select class="columnFilter" data-audit-filter="${k}" aria-label="Filter ${label}"><option value="">All</option>${values.map(v=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
+  }
+  return `<input class="columnFilter" data-audit-filter="${k}" aria-label="Filter ${label}" type="${k==='due'?'date':'search'}" placeholder="Filter ${label}" value="${esc(val)}">`;
+}
+function filterAuditRows(){
+  return auditItems.filter(x=>(auditFilter==='all'||x.status===auditFilter)&&auditColumns.every(k=>{
+    const val=auditColumnFilters[k];if(!val)return true;
+    const field=auditFilterValue(x,k);return ['due','department','portfolio','board','assignee','status'].includes(k)?field===val:field.toLowerCase().includes(val.toLowerCase().trim());
+  }));
+}
 function renderAudit(){
   loadAuditColumns();
   const view=$('auditView'),entity=allEntities.find(e=>e.id===auditEntityId);if(!entity)return;
-  const shown=auditItems.filter(x=>auditFilter==='all'||x.status===auditFilter);
+  const shown=filterAuditRows();
   const years=[...new Set([...Array.from({length:12},(_,i)=>String(new Date().getFullYear()+3-i)),auditYear])].sort().reverse();
   const canManage=isAdmin||isSupervisor;
   view.innerHTML=`<div class="panel auditPanel"><div class="auditToolbar"><div><h2>${esc(entity.name)} · Audit PBC</h2><p class="teamNote">Prepared by client request tracker</p></div><div class="teamActions"><button class="secondary" id="copyAuditYear" ${canManage?'':'hidden'}>Copy prior year</button><button class="primary" id="addAuditItem" ${canManage?'':'hidden'}>＋ Add item</button></div></div>
-  <div class="filters"><label>Year <select class="select" id="auditYear">${years.map(y=>`<option ${y===auditYear?'selected':''}>${y}</option>`).join('')}</select></label><label>Status <select class="select" id="auditStatusFilter"><option value="all">All statuses</option>${auditStatuses.map(s=>`<option ${s===auditFilter?'selected':''}>${s}</option>`).join('')}</select></label>${auditColumnChooser()}<span class="teamNote">${auditItems.filter(x=>x.status==='Complete').length} of ${auditItems.length} complete</span></div>
-  <div class="auditTableWrap"><table class="auditTable"><thead><tr><th>No.</th>${auditColumns.map(k=>`<th>${auditColumnDefs.find(d=>d[0]===k)[1]}</th>`).join('')}<th></th></tr></thead><tbody>${shown.map(x=>`<tr><td>${auditItems.indexOf(x)+1}</td>${auditColumns.map(k=>`<td>${auditColumnValue(x,k)}</td>`).join('')}<td>${canManage?`<button class="secondary" data-move-audit="${x.id}" data-direction="-1" aria-label="Move up">↑</button><button class="secondary" data-move-audit="${x.id}" data-direction="1" aria-label="Move down">↓</button><button class="secondary" data-edit-audit="${x.id}">Edit</button>`:`<button class="secondary" data-open-audit="${x.id}">Open task</button>`}</td></tr>`).join('')||`<tr><td colspan="${auditColumns.length+2}" class="empty">No PBC items in this view.</td></tr>`}</tbody></table></div></div>`;
+  <div class="filters"><label>Year <select class="select" id="auditYear">${years.map(y=>`<option ${y===auditYear?'selected':''}>${y}</option>`).join('')}</select></label><label>Status <select class="select" id="auditStatusFilter"><option value="all">All statuses</option>${auditStatuses.map(s=>`<option ${s===auditFilter?'selected':''}>${s}</option>`).join('')}</select></label>${auditColumnChooser()}<button class="secondary" id="clearAuditFilters">Clear filters</button><span class="teamNote">${auditItems.filter(x=>x.status==='Complete').length} of ${auditItems.length} complete</span></div>
+  <div class="auditTableWrap"><table class="auditTable"><thead><tr><th>No.</th>${auditColumns.map(k=>`<th>${auditColumnDefs.find(d=>d[0]===k)[1]}</th>`).join('')}<th></th></tr><tr><th></th>${auditColumns.map(k=>`<th>${auditFilterControl(k)}</th>`).join('')}<th></th></tr></thead><tbody>${shown.map(x=>`<tr><td>${auditItems.indexOf(x)+1}</td>${auditColumns.map(k=>`<td>${auditColumnValue(x,k)}</td>`).join('')}<td>${canManage?`<button class="secondary" data-move-audit="${x.id}" data-direction="-1" aria-label="Move up">↑</button><button class="secondary" data-move-audit="${x.id}" data-direction="1" aria-label="Move down">↓</button><button class="secondary" data-edit-audit="${x.id}">Edit</button>`:`<button class="secondary" data-open-audit="${x.id}">Open task</button>`}</td></tr>`).join('')||`<tr><td colspan="${auditColumns.length+2}" class="empty">No PBC items in this view.</td></tr>`}</tbody></table></div></div>`;
+  view.querySelectorAll('[data-audit-filter]').forEach(el=>{
+    const update=()=>{const k=el.dataset.auditFilter,selection=el.type==='search'?el.selectionStart:null;auditColumnFilters[k]=el.value;renderAudit();
+      const next=view.querySelector(`[data-audit-filter="${k}"]`);if(next){next.focus();if(selection!==null&&next.type==='search')next.setSelectionRange(selection,selection)}};
+    if(el.tagName==='SELECT'||el.type==='date')el.onchange=update;else el.oninput=update;
+  });
   view.querySelectorAll('[data-audit-col]').forEach(el=>el.onchange=()=>{const k=el.dataset.auditCol;auditColumns=el.checked?[...new Set([...auditColumns,k])]:auditColumns.filter(x=>x!==k);saveAuditColumns();renderAudit();view.querySelector('.auditColumnChooser').open=true});
   view.querySelectorAll('[data-audit-col-move]').forEach(el=>el.onclick=()=>{const i=auditColumns.indexOf(el.dataset.auditColMove),j=i+Number(el.dataset.delta);if(i<0||j<0||j>=auditColumns.length)return;[auditColumns[i],auditColumns[j]]=[auditColumns[j],auditColumns[i]];saveAuditColumns();renderAudit();view.querySelector('.auditColumnChooser').open=true});
+  $('clearAuditFilters').onclick=()=>{auditColumnFilters={};auditFilter='all';renderAudit()};
   $('auditYear').onchange=e=>{auditYear=e.target.value;rememberPortalView();loadAudit()};
   $('auditStatusFilter').onchange=e=>{auditFilter=e.target.value;renderAudit()};
   $('addAuditItem').onclick=()=>openAuditItem();
