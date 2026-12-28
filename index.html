@@ -565,14 +565,52 @@ const zoneCities=[["Andorra", "AD"], ["Dubai", "AE"], ["Kabul", "AF"], ["Antigua
 const regionNames=new Intl.DisplayNames(['en'],{type:'region'});
 const countries=Array.from({length:676},(_,i)=>String.fromCharCode(65+Math.floor(i/26),65+i%26)).filter(c=>regionNames.of(c)!==c&&c!=='ZZ').map(c=>regionNames.of(c)).sort();
 const states=('Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|Alberta|British Columbia|Manitoba|New Brunswick|Newfoundland and Labrador|Northwest Territories|Nova Scotia|Nunavut|Ontario|Prince Edward Island|Quebec|Saskatchewan|Yukon').split('|');
-const cityList=[...zoneCities.map(([name,cc])=>name+', '+regionNames.of(cc)),...('Houston|Dallas|Austin|Chicago|New York|Los Angeles|San Francisco|Seattle|Boston|Miami|Atlanta|Washington|Denver|Phoenix|San Diego|San Jose|Toronto|Vancouver|London|Dubai|Karachi|Lahore|Mumbai|Delhi|Houston').split('|')].filter((x,i,a)=>a.indexOf(x)===i);
-function attachLocationSuggestions(id,values){
+// City suggestions include their state or province and country.
+const cityLocations=`Houston|Texas|United States
+Dallas|Texas|United States
+Austin|Texas|United States
+San Antonio|Texas|United States
+Chicago|Illinois|United States
+New York|New York|United States
+Los Angeles|California|United States
+San Francisco|California|United States
+San Diego|California|United States
+San Jose|California|United States
+Seattle|Washington|United States
+Boston|Massachusetts|United States
+Miami|Florida|United States
+Atlanta|Georgia|United States
+Washington|District of Columbia|United States
+Denver|Colorado|United States
+Phoenix|Arizona|United States
+Toronto|Ontario|Canada
+Vancouver|British Columbia|Canada
+Calgary|Alberta|Canada
+Edmonton|Alberta|Canada
+Montreal|Quebec|Canada
+Ottawa|Ontario|Canada
+London|England|United Kingdom
+Manchester|England|United Kingdom
+Dubai|Dubai|United Arab Emirates
+Karachi|Sindh|Pakistan
+Lahore|Punjab|Pakistan
+Islamabad|Islamabad Capital Territory|Pakistan
+Mumbai|Maharashtra|India
+Delhi|Delhi|India
+Nairobi|Nairobi County|Kenya
+Dar es Salaam|Dar es Salaam|Tanzania`.split('\n').map(row=>row.split('|'));
+function attachCitySuggestions(id,stateId,countryId){
   const input=document.getElementById(id);if(!input)return;
   const list=document.createElement('datalist');list.id=id+'Suggestions';
-  list.innerHTML=values.map(v=>'<option value="'+esc(v)+'"></option>').join('');
+  const label=([city,state,country])=>[city,state,country].join(', ');
+  list.innerHTML=cityLocations.map(row=>'<option value="'+esc(label(row))+'"></option>').join('');
   input.setAttribute('list',list.id);input.setAttribute('autocomplete','off');input.after(list);
+  const fill=()=>{const row=cityLocations.find(r=>label(r)===input.value||r[0]===input.value);if(!row)return;
+    input.value=row[0];document.getElementById(stateId).value=row[1];document.getElementById(countryId).value=row[2]};
+  input.addEventListener('input',fill);input.addEventListener('change',fill);
 }
-['editMemberCity','profileCity'].forEach(id=>attachLocationSuggestions(id,cityList));
+attachCitySuggestions('editMemberCity','editMemberState','editMemberCountry');
+attachCitySuggestions('profileCity','profileState','profileCountry');
 ['editMemberState','profileState'].forEach(id=>attachLocationSuggestions(id,states));
 ['editMemberCountry','profileCountry'].forEach(id=>attachLocationSuggestions(id,countries));
 </script>
