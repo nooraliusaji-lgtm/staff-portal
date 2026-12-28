@@ -147,8 +147,8 @@ async function loadAudit(){
   auditItems=allTasks.filter(t=>t.entity_id===entity.id&&auditMeta(t)?.year===Number(auditYear)).map(t=>({...t,...auditMeta(t),status:auditMeta(t).stage||({active:'Not started',in_progress:'In progress',in_review:'Ready for review',completed:'Complete'}[t.status]),id:t.id})).sort((a,b)=>(a.position??0)-(b.position??0));
   renderAudit();
 }
-const auditColumnDefs=[['title','PBC item'],['category','Category'],['department','Department'],['portfolio','Portfolio'],['board','Board'],['assignee','Responsible'],['due','Due date'],['status','Status'],['notes','Notes']];
-let auditColumns=['title','category','department','portfolio','board','assignee','due','status','notes'];
+const auditColumnDefs=[['title','PBC item'],['category','Category'],['department','Department'],['region','Region'],['portfolio','Portfolio'],['board','Board'],['assignee','Responsible'],['due','Due date'],['status','Status'],['notes','Notes']];
+let auditColumns=['title','category','department','region','portfolio','board','assignee','due','status','notes'];
 function loadAuditColumns(){
   try{const saved=JSON.parse(localStorage.getItem('auditColumns-'+currentUser.id)||'null');if(Array.isArray(saved)){const valid=new Set(auditColumnDefs.map(d=>d[0]));auditColumns=[...new Set(saved.filter(k=>valid.has(k)))];if(!auditColumns.includes('title'))auditColumns.unshift('title')}}catch{}
 }
@@ -156,6 +156,7 @@ function saveAuditColumns(){try{localStorage.setItem('auditColumns-'+currentUser
 function auditCatalogName(list,id){return list.find(x=>x.id===id)?.name||'—'}
 function auditColumnValue(x,key){
   const person=allProfiles.find(p=>p.id===x.assigned_to);
+  if(key==='region')return esc(x.region||person?.region||'—');
   if(key==='department')return esc(departmentName(x.department_id||person?.department_id));
   if(key==='portfolio')return esc(auditCatalogName(allPortfolios,x.portfolio_id||person?.portfolio_id));
   if(key==='board')return esc(auditCatalogName(allBoards,x.board_id||person?.board_id));
@@ -172,6 +173,7 @@ function auditColumnChooser(){
 let auditColumnFilters={};
 function auditFilterValue(x,k){
   const person=allProfiles.find(p=>p.id===x.assigned_to);
+  if(k==='region')return x.region||person?.region||'—';
   if(k==='department')return departmentName(x.department_id||person?.department_id);
   if(k==='portfolio')return auditCatalogName(allPortfolios,x.portfolio_id||person?.portfolio_id);
   if(k==='board')return auditCatalogName(allBoards,x.board_id||person?.board_id);
@@ -181,7 +183,7 @@ function auditFilterValue(x,k){
 }
 function auditFilterControl(k){
   const val=auditColumnFilters[k]||'',label=auditColumnDefs.find(d=>d[0]===k)[1];
-  if(['department','portfolio','board','assignee','status'].includes(k)){
+  if(['department','region','portfolio','board','assignee','status'].includes(k)){
     const values=[...new Set(auditItems.map(x=>auditFilterValue(x,k)).filter(Boolean))].sort();
     if(val&&!values.includes(val))values.push(val);
     return `<select class="columnFilter" data-audit-filter="${k}" aria-label="Filter ${label}"><option value="">All</option>${values.map(v=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
@@ -191,7 +193,7 @@ function auditFilterControl(k){
 function filterAuditRows(){
   return auditItems.filter(x=>(auditFilter==='all'||x.status===auditFilter)&&auditColumns.every(k=>{
     const val=auditColumnFilters[k];if(!val)return true;
-    const field=auditFilterValue(x,k);return ['due','department','portfolio','board','assignee','status'].includes(k)?field===val:field.toLowerCase().includes(val.toLowerCase().trim());
+    const field=auditFilterValue(x,k);return ['due','department','region','portfolio','board','assignee','status'].includes(k)?field===val:field.toLowerCase().includes(val.toLowerCase().trim());
   }));
 }
 function renderAudit(){
@@ -226,6 +228,7 @@ function openAuditItem(item=null){
   <div class="field"><label>Financial statement item / request</label><input id="auditTitle" required value="${esc(item?.title||'')}" placeholder="e.g. Bank reconciliations"></div>
   <div class="field"><label>Category</label><input id="auditCategory" value="${esc(item?.category||'')}" placeholder="e.g. Cash and equivalents"></div>
   <div class="teamEditGrid"><div class="field"><label>Department</label><select id="auditDepartment"><option value="">Unassigned</option>${options(allDepartments,item?.department_id)}</select></div><div class="field"><label>Responsible person</label><select id="auditAssignee"></select></div></div>
+  <div class="field"><label>Region</label><select id="auditRegion">${regionOptions(item?.region)}</select></div>
   <div class="teamEditGrid"><div class="field"><label>Portfolio</label><select id="auditPortfolio"><option value="">Use staff portfolio</option>${options(allPortfolios,item?.portfolio_id)}</select></div><div class="field"><label>Board</label><select id="auditBoard"><option value="">Use staff board</option>${options(allBoards,item?.board_id)}</select></div></div>
   <div class="teamEditGrid"><div class="field"><label>Due date</label><input id="auditDue" type="date" value="${esc(item?.due_date||'')}"></div><div class="field"><label>Status</label><select id="auditStatus">${auditStatuses.map(s=>`<option ${s===item?.status?'selected':''}>${s}</option>`).join('')}</select></div></div>
   <div class="field"><label>Notes / auditor comments</label><textarea id="auditNotes">${esc(item?.notes||'')}</textarea></div>
@@ -237,8 +240,8 @@ function openAuditItem(item=null){
     e.preventDefault();$('saveAudit').disabled=true;
     const assigned_to=$('auditAssignee').value;
     if(!assigned_to){$('saveAudit').disabled=false;$('auditError').textContent='Select a responsible person in the department.';$('auditError').className='notice error';return}
-    const meta={...auditMeta(item),year:Number(auditYear),portfolio_id:$('auditPortfolio').value||null,board_id:$('auditBoard').value||null,category:$('auditCategory').value.trim(),department_id:$('auditDepartment').value||null,notes:$('auditNotes').value.trim(),position:item?.position??auditItems.length};
-    const values={entity_id:auditEntityId,title:$('auditTitle').value.trim(),description:encodeAudit(meta),assigned_to,due_date:$('auditDue').value||null,status:({ 'Not started':'active','In progress':'in_progress','Ready for review':'in_review','Submitted':'in_review','Complete':'completed' })[$('auditStatus').value]};
+    const meta={...auditMeta(item),year:Number(auditYear),region:$('auditRegion').value||null,portfolio_id:$('auditPortfolio').value||null,board_id:$('auditBoard').value||null,category:$('auditCategory').value.trim(),department_id:$('auditDepartment').value||null,notes:$('auditNotes').value.trim(),position:item?.position??auditItems.length};
+    const values={region:$('auditRegion').value||null,entity_id:auditEntityId,title:$('auditTitle').value.trim(),description:encodeAudit(meta),assigned_to,due_date:$('auditDue').value||null,status:({ 'Not started':'active','In progress':'in_progress','Ready for review':'in_review','Submitted':'in_review','Complete':'completed' })[$('auditStatus').value]};
     meta.stage=$('auditStatus').value;values.description=encodeAudit(meta);
     const result=item?await sb.from('tasks').update(values).eq('id',item.id):await sb.from('tasks').insert({...values,created_by:currentUser.id});
     $('saveAudit').disabled=false;if(result.error){$('auditError').textContent=result.error.message;$('auditError').className='notice error';return}
@@ -260,7 +263,7 @@ async function copyPriorAudit(){
   if(!items.length)return toast('No items found for the prior year.',true);
   if(!window.confirm('Copy prior-year items? Status and due dates will reset.'))return;
   const titles=new Set(auditItems.map(x=>x.title.toLowerCase()));
-  const rows=items.filter(x=>!titles.has(x.title.toLowerCase())).map((x,i)=>({entity_id:auditEntityId,title:x.title,assigned_to:x.assigned_to,created_by:currentUser.id,status:'active',priority:x.priority,description:encodeAudit({...auditMeta(x),year:Number(auditYear),stage:'Not started',notes:'',position:auditItems.length+i})}));
+  const rows=items.filter(x=>!titles.has(x.title.toLowerCase())).map((x,i)=>({entity_id:auditEntityId,title:x.title,assigned_to:x.assigned_to,created_by:currentUser.id,status:'active',priority:x.priority,region:x.region||null,description:encodeAudit({...auditMeta(x),year:Number(auditYear),stage:'Not started',notes:'',position:auditItems.length+i})}));
   if(!rows.length)return toast('These items already exist for this year.');
   const r=await sb.from('tasks').insert(rows);if(r.error)return toast(r.error.message,true);await loadData();await loadAudit();toast('Prior-year items copied');
 }
